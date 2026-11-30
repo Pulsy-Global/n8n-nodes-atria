@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-30
+
 ### Added
 
 - **Workflow documentation as a build stage.** `scripts/workflow-docs-stage.mjs` owns the
@@ -27,6 +29,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Atria Trigger: the deferred registration path ignored the retained feed id.**
+  `deactivate()` deliberately keeps `createdFeedId` in workflow static data so a re-activation
+  reuses the same self-created feed (the behavior documented in 0.2.1), but the background
+  registration path (`scheduleRegistration` → `registerAtria`) was invoked without that state,
+  so every deferred re-activation created a *new* feed and orphaned the paused one.
+  `registerAtria` now reads the registration state from static data itself, and teardown clears
+  every other create-mode key (`feedId`, `outputId`, `url`, `createdFeedConfig`), retaining only
+  `createdFeedId` — with a comment recording why.
 - **Hourly digest: `[undefined] P1 · [undefined] P2`.** The Telegram template came from the
   reference, whose window node publishes severity counters; this port published money bands named
   `mega`/`large`/`medium`/`gate`. `Last Hour Events` now also derives `p1`/`p2`/`p3` using the

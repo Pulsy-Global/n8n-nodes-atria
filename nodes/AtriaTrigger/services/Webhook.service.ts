@@ -24,7 +24,11 @@ export interface CreatedFeedConfig {
 export interface TriggerRegistrationState {
 	/** Existing feed this node's output is attached to. */
 	feedId?: string;
-	/** Feed this node created itself in "Create New Feed" mode (paused, not deleted, on teardown). */
+	/**
+	 * Feed this node created itself in "Create New Feed" mode. Paused (never deleted)
+	 * on teardown, and the only key `deactivate()` intentionally keeps in static data,
+	 * so the next activation can reuse the feed instead of creating a duplicate.
+	 */
 	createdFeedId?: string;
 	/** Parameters the self-created feed was last created/updated with. */
 	createdFeedConfig?: CreatedFeedConfig;

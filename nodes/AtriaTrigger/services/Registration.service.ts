@@ -116,9 +116,7 @@ export class TriggerRegistrationService {
 	}
 
 	async create(): Promise<boolean> {
-		const staticData = this.hook.getWorkflowStaticData('global');
 		const manualRun = this.webhook.isManualRun();
-		const state = this.webhook.getRegistrationState(staticData, this.nodeName);
 
 		const deliveryUrl = this.webhook.resolveDeliveryUrl();
 		if (!deliveryUrl) {
@@ -153,7 +151,7 @@ export class TriggerRegistrationService {
 			return true;
 		}
 
-		return await this.registerAtria({ state, manualRun, deliveryUrl });
+		return await this.registerAtria({ manualRun, deliveryUrl });
 	}
 
 	/** Teardown behind `webhookMethods.delete`. */
@@ -165,7 +163,6 @@ export class TriggerRegistrationService {
 		if (this.webhook.isManualRun() && !state.createdInManualRun) return true;
 
 		const createdFeedId = state.createdFeedId;
-		let feedId = state.feedId;
 
 		let outputId = state.outputId;
 		if (!outputId) {
@@ -173,13 +170,12 @@ export class TriggerRegistrationService {
 		}
 		if (!outputId) {
 			await this.pauseCreatedFeed(createdFeedId);
-			this.webhook.setRegistrationState(staticData, this.nodeName, { createdFeedId });
+			this.clearRegistrationState(staticData, createdFeedId);
 			return true;
 		}
 
 		const feed = await this.feeds.findAttachedToOutput(outputId);
 		if (feed) {
-			feedId = feed.id;
 			const remaining = (feed.outputIds ?? []).filter((id) => id !== outputId);
 			try {
 				await this.feeds.updateFromDto(feed, { outputIds: remaining });
@@ -200,8 +196,24 @@ export class TriggerRegistrationService {
 		// to keeps running. The feed itself is never deleted.
 		await this.pauseCreatedFeed(createdFeedId);
 
-		this.webhook.setRegistrationState(staticData, this.nodeName, { feedId, createdFeedId });
+		this.clearRegistrationState(staticData, createdFeedId);
 		return true;
+	}
+
+	/**
+	 * Teardown clears every key `create()` stored — `outputId` (the output is deleted),
+	 * `url`, `feedId` and `createdFeedConfig` (re-read or re-derived on the next
+	 * activation) — except one deliberate exception: `createdFeedId` is retained, because
+	 * it is how `registerCreatedFeed` finds the paused self-created feed on re-activation
+	 * and reuses it instead of duplicating it (see the 0.2.1 "Create New Feed" entry in
+	 * the CHANGELOG). With no id to retain the whole state key is removed.
+	 */
+	private clearRegistrationState(staticData: IDataObject, createdFeedId?: string): void {
+		this.webhook.setRegistrationState(
+			staticData,
+			this.nodeName,
+			createdFeedId ? { createdFeedId } : undefined,
+		);
 	}
 
 	private async pauseCreatedFeed(feedId?: string): Promise<void> {
@@ -221,12 +233,19 @@ export class TriggerRegistrationService {
 	 * "Create New Feed" mode.
 	 */
 	private async registerAtria(ctx: {
-		state?: TriggerRegistrationState;
 		manualRun: boolean;
 		deliveryUrl: string;
 	}): Promise<boolean> {
 		const staticData = this.hook.getWorkflowStaticData('global');
-		const { state, manualRun, deliveryUrl } = ctx;
+		const { manualRun, deliveryUrl } = ctx;
+
+		// Read the state here rather than receiving it from `create()`: the deferred
+		// registration (scheduleRegistration) runs this after the background retry loop,
+		// possibly well after a teardown, and `deactivate()` deliberately keeps
+		// `createdFeedId` in static data so a re-activation reuses that feed. Capturing
+		// the state at `create()` time (or not at all, as the deferred path did) made
+		// `registerCreatedFeed` miss the retained id and create a duplicate feed.
+		const state = this.webhook.getRegistrationState(staticData, this.nodeName);
 
 		const outputName = this.resolveOutputName();
 		const outputDescription = `Created by n8n Atria Trigger (workflow: ${this.workflowName})`;
