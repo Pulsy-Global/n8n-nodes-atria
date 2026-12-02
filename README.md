@@ -16,15 +16,21 @@ extract specific data from blockchain blocks and stream it to your chosen destin
 | **Output** | list, get, create webhook output, update, delete |
 | **Library** | list templates, get template (includes `filterConfig`/`functionConfig` shapes) |
 
-Feeds themselves are created and configured in the [Atria dashboard](https://atria.pulsy.app);
-the nodes manage and consume existing feeds.
+Feed / Output / Template are selected by id (n8n resource-locator fields with UUID validation —
+copy the id from the Atria dashboard). Every operation that returns a full resource
+offers a **Simplify** switch that trims the response to the few fields workflows actually read
+(the multi-KB filter/function code and delivery plumbing are dropped).
+
+Feeds are created in the [Atria dashboard](https://atria.pulsy.app) — or inline by the Atria
+Trigger's *Feed Source → Create New Feed* mode. The action node manages existing feeds, their
+outputs and the template library.
 
 ### Atria Trigger (webhook trigger)
 
 Starts the workflow whenever an Atria feed delivers a new result.
 
-**Feed Source → Existing Feed** attaches to an existing feed (selected by search or pasted UUID).
-On **activation** the node automatically:
+**Feed Source → Existing Feed** attaches to an existing feed (entered by id). On **activation**
+the node automatically:
 
 1. creates a dedicated webhook output pointing at the workflow's production webhook URL;
 2. attaches it to the selected feed (existing outputs are preserved);
@@ -71,31 +77,30 @@ Enable *Options → Include Delivery Headers* to also expose the `X-Atria-Feed-I
 
 ## Quick start: "alert me on big USDT transfers"
 
-1. In the Atria dashboard, create (or open) the feed you want to listen to — e.g. an ERC-20
-   large-transfers feed — and copy its **UUID**.
-2. Add the **Atria Trigger** node, pick that feed (search or paste the UUID).
+1. In the Atria dashboard, create (or note the id of) the feed you want to listen to — e.g. an
+   ERC-20 large-transfers feed.
+2. Add the **Atria Trigger** node and enter that feed's id in the *Feed* field (copy it from
+   the dashboard URL or the feed's detail page).
 3. Activate the workflow — the node wires a webhook output onto the feed for you.
 4. Connect the trigger to Slack / Telegram / HTTP Request / whatever you like.
 
 Every matching blockchain event now runs the workflow.
 
-> A ready-made version of this scenario ships with the package: import
-> `examples/atria-telegram-alerts-workflow.json` — it forwards every event your feed delivers to
-> Telegram (filtering is done by the feed) and adds a daily feed health check.
+> A complete importable scenario ships with the package:
+> `examples/atria-large-erc20-transfers-digest-workflow.json` (see the next section).
 
-## Full workflow examples
+## Full workflow example
 
-Importable, template-ready graphs with sticky-note setup docs (each has a matching
-`*-description.md` for the n8n community listing):
+Importable, template-ready graph with sticky-note setup docs (`examples/description.md`):
 
 | Workflow | File | Pattern |
 | --- | --- | --- |
 | 🐋 Large ERC-20 Transfers Digest | `examples/atria-large-erc20-transfers-digest-workflow.json` | created ERC-20 feed → valuation + safety + labels → Sheets ledger → hourly AI digest → weekly archiving |
-| 🐋 Whale & Large-Transfer Intelligence Desk | `examples/atria-whale-intelligence-desk-workflow.json` | trigger → multi-source enrichment → cooldown + rolling 24h state → AI severity → P1/P2/P3 routing → hourly AI digest |
-| 🛡️ AML Sanctions Screening for On-Chain Deposits | `examples/atria-aml-screening-workflow.json` | trigger → blocklist/allowlist gate → AI risk memo → Notion case with 30-min SLA + auto-escalation → audit ledger → weekly report |
 
-Both assume the feed fields from the ERC-20 transfers example (`from`, `to`, `amount`,
-`tokenSymbol`, `txHash`) and mark every user-specific value as `REPLACE_WITH_*`.
+It assumes the feed fields from the ERC-20 transfers example (`from`, `to`, `amount`,
+`tokenSymbol`, `txHash`) and marks every user-specific value as `REPLACE_WITH_*`. It also uses
+Google Sheets, Telegram and the AI Agent (langchain) nodes, so those must be available in your
+n8n instance (or delete those branches after import).
 
 ## Recipes with the action node
 
@@ -147,9 +152,19 @@ Node versions, which is why Docker is the recommended path here.
 
 - Production mode: activating the workflow registers the output automatically (check the feed's
   outputs in the Atria dashboard afterwards).
-- Test mode ("Listen for test event"): n8n does not run activation hooks for test webhooks.
-  Create a temporary output manually with **Atria → Output → Create** pointing at the
-  `webhook-test/...` URL, attach it to your feed, fire a test execution, then delete it.
+- Test mode ("Listen for test event"): the node deliberately registers **nothing** in Atria for
+  the one-shot `webhook-test/...` URL — Atria's save-time probe would consume the single waiting
+  slot, and the URL expires seconds later. While the node is listening, post a sample payload to
+  the test URL to inspect the item shape, e.g.:
+
+  ```bash
+  curl -X POST -H 'Content-Type: application/json' \
+    -d '{"feedId":"…","data":{"from":"0x…","amount":"1500"},"blockNumber":"21000001","isTestExecution":true}' \
+    "<the webhook-test URL shown in the node>"
+  ```
+
+  The exception: if *Options → Delivery URL* points at an external URL, the node does register
+  that URL even for a test execution (and cleans it up when the test ends).
 
 ## Known limitations
 
@@ -158,8 +173,8 @@ Node versions, which is why Docker is the recommended path here.
   `GET /config/networks` and fall back to the bundled list when that endpoint rejects API keys.
 - No HMAC signing of deliveries yet (Atria doesn't sign webhook payloads). Use a custom header as a
   shared secret and verify it downstream if you need authentication.
-- Test mode ("Listen for test event") does not run the registration hooks — n8n never calls
-  `webhookMethods.create` for test webhooks. See "Testing the trigger end-to-end" above.
+- Test mode ("Listen for test event") registers nothing in Atria unless *Options → Delivery URL*
+  points outside this n8n instance. See "Testing the trigger end-to-end" above.
 
 ## License
 

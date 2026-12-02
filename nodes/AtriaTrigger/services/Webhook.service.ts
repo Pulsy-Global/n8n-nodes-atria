@@ -8,6 +8,14 @@ import {
 } from '../constants/AtriaTrigger.constants';
 
 /**
+ * Deferred registrations still in their retry loop, keyed
+ * `<workflowId>:<nodeName>`. Module-level because n8n builds a fresh
+ * `IHookFunctions` (and service instance) for every webhook-method call, so the
+ * `delete` hook must be able to stop the loop that `create` started.
+ */
+const pendingRegistrations = new Map<string, { cancelled: boolean }>();
+
+/**
  * The create-mode parameters a self-created feed is built from. Stored with the
  * registration state so a later activation can tell whether the parameters
  * (typically the filter code) changed and the feed needs updating.
@@ -47,6 +55,11 @@ export class WebhookService {
 
 	private stateKey(nodeName: string): string {
 		return `${TRIGGER_STATE_KEY_PREFIX}${nodeName}`;
+	}
+
+	/** The static-data key + deferred-registration key for this node. */
+	registrationKey(nodeName: string): string {
+		return `${this.hook.getWorkflow().id ?? 'workflow'}:${nodeName}`;
 	}
 
 	getRegistrationState(
@@ -128,23 +141,49 @@ export class WebhookService {
 	 * therefore abort the publish, so `register` is retried in the background.
 	 * Fire-and-forget: the loop's rejections are caught and logged, never propagated.
 	 * Sequential on purpose — an overlapping timer would run probe+register twice when
-	 * one attempt outlives the interval.
+	 * one attempt outlives the interval. The loop aborts when {@link cancelRegistration}
+	 * is called with the same key: without that, deactivating right after publishing
+	 * would let the loop create the output (and start the feed) after teardown already
+	 * ran — an orphan no static data points at anymore.
 	 */
-	scheduleRegistration(register: (deliveryUrl: string) => Promise<unknown>): void {
-		void this.retryRegistration(register).catch((error) => {
-			this.hook.logger.warn?.('Atria Trigger: deferred registration failed', {
-				error: (error as Error).message,
+	scheduleRegistration(key: string, register: (deliveryUrl: string) => Promise<unknown>): void {
+		const ticket = { cancelled: false };
+		pendingRegistrations.set(key, ticket);
+		void this.retryRegistration(ticket, register)
+			.catch((error) => {
+				this.hook.logger.warn?.('Atria Trigger: deferred registration failed', {
+					error: (error as Error).message,
+				});
+			})
+			.finally(() => {
+				if (pendingRegistrations.get(key) === ticket) pendingRegistrations.delete(key);
 			});
-		});
+	}
+
+	/** Stop the retry loop started for `key` — called from the trigger's teardown. */
+	cancelRegistration(key: string): void {
+		const ticket = pendingRegistrations.get(key);
+		if (!ticket) return;
+		ticket.cancelled = true;
+		pendingRegistrations.delete(key);
+		this.hook.logger.info?.(
+			'Atria Trigger: deactivation cancelled the deferred Atria registration.',
+		);
 	}
 
 	/** Sequential (non-overlapping) attempt loop behind {@link scheduleRegistration}. */
-	private async retryRegistration(register: (deliveryUrl: string) => Promise<unknown>): Promise<void> {
+	private async retryRegistration(
+		ticket: { cancelled: boolean },
+		register: (deliveryUrl: string) => Promise<unknown>,
+	): Promise<void> {
 		for (let attempt = 0; attempt < REGISTRATION_MAX_ATTEMPTS; attempt += 1) {
+			if (ticket.cancelled) return;
 			try {
 				// re-read every attempt: options (Delivery URL) may have changed since publish
 				const url = this.resolveDeliveryUrl();
 				if (url && (await this.probeOwnUrl(url))) {
+					// deactivated while the probe was in flight: register nothing anymore
+					if (ticket.cancelled) return;
 					await register(url);
 					this.hook.logger.info?.(
 						'Atria Trigger: registered the Atria output and feed once the webhook route became available.',

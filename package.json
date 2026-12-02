@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-atria",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Atria community nodes for n8n: deploy and manage blockchain data feeds, and stream feed results into your workflows",
   "keywords": [
     "n8n-community-node-package",
@@ -29,16 +29,7 @@
     "lint": "n8n-node lint",
     "lint:fix": "n8n-node lint --fix",
     "test": "npm run build && npm run lint",
-    "test:workflow": "node scripts/test-workflow-docs.mjs && node scripts/test-whale-amount-stage.mjs && node scripts/test-hourly-digest.mjs && node scripts/test-weekly-partitioning.mjs",
-    "prepublishOnly": "npm run build",
-    "wf:pull": "node scripts/pull-workflow-snapshot.mjs",
-    "wf:build": "node scripts/build-workflow.mjs && node scripts/export-for-import.mjs --graph workflows/my-workflow-3.json",
-    "wf:apply": "node scripts/apply-workflow-json.mjs",
-    "wf:example": "node scripts/export-example-workflow.mjs",
-    "wf:export": "node scripts/export-for-import.mjs --graph workflows/my-workflow-3.json",
-    "tg:chat-id": "node scripts/telegram-chat-id.mjs",
-    "wf:build:digest": "node scripts/hourly-digest-stage.mjs --from workflows/live-snapshot.json --out workflows/my-workflow-3.json && node scripts/export-for-import.mjs --graph workflows/my-workflow-3.json",
-    "wf:weekly": "node scripts/weekly-partitioning-stage.mjs --from workflows/live-snapshot.json --out workflows/stage-1-weekly.json"
+    "prepublishOnly": "npm run build"
   },
   "files": [
     "dist",

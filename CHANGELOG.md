@@ -5,6 +5,46 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-02
+
+### Changed
+
+- **Entity selection switched to n8n's Resource Locator component.** The Feed, Output and
+  Library Template pickers (action node and trigger) are now single-mode `resourceLocator`
+  parameters: the id (a UUID, validated by the editor) is typed or expressed directly — the
+  searchable "From List" dropdown is gone — along with all of its scaffolding (the
+  `methods.listSearch` handlers, the list-search paging factory, the per-service `searchPage()`
+  methods) — since it added a whole-UI round-trip on every
+  credential change without a benefit over the dashboard's copy-id flow. The old
+  "By ID / From List" string parameters (default = paste a GUID) are gone; values resolve to
+  the plain id at runtime.
+- **`Simplify` switch on every operation returning a full resource.** Feed Get/Get Many/Get
+  Results/Update/Start/Pause, Output Get/Get Many/Create/Update and Library Get/Get Many accept
+  *Simplify* and return a ≤10-field shape: multi-KB filter/function code, delivery plumbing and
+  output `config.headers` (custom secrets) are dropped; the Output response is flattened to
+  url/method/timeout. Default off — existing workflows keep the raw data.
+
+### Fixed
+
+- **Atria Trigger: a transient `checkExists()` error could still duplicate the self-created
+  feed.** Its catch-all wiped the whole registration state — including the `createdFeedId`
+  that `deactivate()` retains on purpose — so a 5xx or a deleted output made the next
+  activation create a second feed. The error path now goes through the same
+  `clearRegistrationState()` as teardown: it drops everything else but keeps the id.
+- **Atria Trigger: the deferred registration could no longer be stopped.** Publishing and
+  deactivating within the retry window (~30 s) let the background loop create the webhook
+  output and start the feed *after* teardown — an orphan nothing would ever clean up. The
+  loop is now keyed by workflow+node and cancelled from `delete`, both between attempts and
+  after the in-flight probe.
+- **Atria Trigger: deactivation is best-effort.** A failing feed lookup or output delete no
+  longer aborts `webhookMethods.delete` (the failures are logged; a 404 counts as done), and
+  a failed `Start` after feed creation rolls the just-created output back.
+- **Documentation drift.** Removed the dangling "Feed → Create From Library" hint (the operation
+  was retired in 0.1.4), dropped README rows advertising example workflows that never shipped,
+  and corrected the trigger sections that contradicted the actual test-webhook behavior
+  (n8n *does* run the lifecycle for manual executions; the node itself skips Atria registration
+  for the one-shot test URL).
+
 ## [0.2.2] - 2026-11-30
 
 ### Added

@@ -1,7 +1,7 @@
 import { AtriaApiClient, encodePath, odataLiteral, type AtriaContext } from '../lib/api-client';
 import { listAll, unwrapPaged } from '../lib/pagination';
 import type { AtriaPage, OutputDto, UpsertOutputDto } from '../lib/dtos';
-import { DEFAULT_TIMEOUT_SECONDS, OUTPUT_SEARCH_TOP, PAGE_SIZE } from '../constants';
+import { DEFAULT_TIMEOUT_SECONDS, OUTPUT_SEARCH_TOP } from '../constants';
 
 /**
  * All `/outputs` endpoints — used by the Atria node's Output resource and by
@@ -22,12 +22,6 @@ export class OutputService {
 	/** First `top` outputs in a single request, for `loadOptions` loaders. */
 	async listTop(top: number): Promise<AtriaPage<OutputDto>> {
 		const response = await this.client.request<unknown>({ method: 'GET', endpoint: '/outputs', qs: { top } });
-		return unwrapPaged<OutputDto>(response);
-	}
-
-	/** One page of outputs for `methods.listSearch`, with the total count. */
-	async searchPage(skip = 0, top = PAGE_SIZE): Promise<AtriaPage<OutputDto>> {
-		const response = await this.client.request<unknown>({ method: 'GET', endpoint: '/outputs', qs: { skip, top } });
 		return unwrapPaged<OutputDto>(response);
 	}
 

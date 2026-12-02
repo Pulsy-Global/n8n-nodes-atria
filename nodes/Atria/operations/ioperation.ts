@@ -1,4 +1,5 @@
 import type { IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
+import { locatorValue } from '../../Shared/lib/parameters';
 
 /** One executable operation of the Atria node, resolved from the operations registry. */
 export interface IOperation {
@@ -24,6 +25,16 @@ export abstract class NodeOperation implements IOperation {
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	protected get(name: string, fallback?: any): any {
 		return this.ctx.getNodeParameter(name, this.itemIndex, fallback);
+	}
+
+	/** Reads a resourceLocator parameter as its resolved id string. */
+	protected getId(name: string): string {
+		return locatorValue(this.get(name));
+	}
+
+	/** Whether this item asked for the "Simplify" projection of the response. */
+	protected wantsSimplify(): boolean {
+		return Boolean(this.get('simplify'));
 	}
 
 	abstract execute(): Promise<INodeExecutionData[]>;

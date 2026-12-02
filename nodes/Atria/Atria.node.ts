@@ -12,11 +12,8 @@ import { outputProperties } from './resources/output';
 import { libraryProperties } from './resources/library';
 import { RESOURCE_OPTIONS } from './constants/Atria.constants';
 import { LOAD_OPTIONS_TOP } from '../Shared/constants';
-import { makeListSearchHandler } from '../Shared/lib/list-search';
 import { resolveOperation } from './operations';
-import { FeedService } from '../Shared/services/Feed.service';
 import { OutputService } from '../Shared/services/Output.service';
-import { LibraryService } from '../Shared/services/Library.service';
 import { TagService } from '../Shared/services/Tag.service';
 import { NetworkService } from '../Shared/services/Network.service';
 
@@ -29,6 +26,7 @@ export class Atria implements INodeType {
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Deploy and manage Atria blockchain data feeds and webhook outputs',
+		documentationUrl: 'https://www.npmjs.com/package/n8n-nodes-atria',
 		defaults: { name: 'Atria' },
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
@@ -50,34 +48,6 @@ export class Atria implements INodeType {
 	};
 
 	methods = {
-		listSearch: {
-			feedSearchList: makeListSearchHandler(
-				(ctx, skip, top, filter) => new FeedService(ctx).searchPage(skip, top, filter),
-				(f) => ({
-					name: `${f.name} (${f.status ?? 'unknown'})`,
-					value: f.id,
-					hint: `network: ${f.networkId ?? '?'}`,
-				}),
-			),
-			// NOTE: output/library/tag search pre-date server-side filtering and pass no
-			// `search` param — the dialog filters the fetched page client-side.
-			outputSearchList: makeListSearchHandler(
-				(ctx, skip, top) => new OutputService(ctx).searchPage(skip, top),
-				(o) => ({ name: o.name, value: o.id, hint: o.config?.url }),
-			),
-			librarySearchList: makeListSearchHandler(
-				(ctx, skip, top) => new LibraryService(ctx).searchPage(skip, top),
-				(l) => ({
-					name: l.name,
-					value: l.id,
-					hint: `${l.networkId ?? ''} • ${l.dataType ?? ''}`,
-				}),
-			),
-			tagSearchList: makeListSearchHandler(
-				(ctx, skip, top) => new TagService(ctx).searchPage(skip, top),
-				(t) => ({ name: t.name, value: t.id }),
-			),
-		},
 		loadOptions: {
 			async networkLoader(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				return new NetworkService(this).getEnvironmentOptions();

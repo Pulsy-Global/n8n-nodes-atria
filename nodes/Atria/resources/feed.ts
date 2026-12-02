@@ -1,5 +1,5 @@
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
-import { searchModes } from '../../Shared/lib/property-modes';
+import { locatorParameter, simplifyParameter } from '../../Shared/lib/property-modes';
 import { DATA_TYPES } from '../../Shared/constants';
 
 /** Feed operations offered in the UI — also drives the `feed:*` registry keys. */
@@ -31,18 +31,21 @@ export const feedProperties: INodeProperties[] = [
 		default: 'list',
 	},
 	// --- shared feed id ---
-	{
+	locatorParameter({
 		displayName: 'Feed',
 		name: 'feedId',
-		type: 'string',
-		required: true,
 		displayOptions: {
 			show: { resource: ['feed'], operation: ['get', 'delete', 'update', 'start', 'pause', 'getResults'] },
 		},
-		modes: searchModes('feedSearchList', 'Select a feed'),
-		default: '',
 		description: 'The feed to act on',
-	},
+	}),
+	// --- response shape ---
+	simplifyParameter({
+		show: {
+			resource: ['feed'],
+			operation: ['get', 'list', 'update', 'start', 'pause', 'getResults'],
+		},
+	}),
 	// --- shared by test (dry-run code against a block) ---
 	{
 		displayName: 'Network Name or ID',

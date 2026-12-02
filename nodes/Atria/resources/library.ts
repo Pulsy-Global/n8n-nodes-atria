@@ -1,5 +1,5 @@
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
-import { searchModes } from '../../Shared/lib/property-modes';
+import { locatorParameter, simplifyParameter } from '../../Shared/lib/property-modes';
 
 /** Library operations offered in the UI — also drives the `library:*` registry keys. */
 export const LIBRARY_OPERATIONS = [
@@ -24,14 +24,19 @@ export const libraryProperties: INodeProperties[] = [
 		default: 'list',
 	},
 	{
-		displayName: 'Library Template',
-		name: 'libraryId',
-		type: 'string',
-		required: true,
-		displayOptions: { show: { resource: ['library'], operation: ['get'] } },
-		modes: searchModes('librarySearchList', 'Select a template'),
-		default: '',
+		...locatorParameter({
+			displayName: 'Library Template',
+			name: 'libraryId',
+			displayOptions: { show: { resource: ['library'], operation: ['get'] } },
+			description: 'The feed template to inspect',
+		}),
+		// Raw response carries the full filter/function config; use it as the
+		// starting point for a feed's own filter code (the trigger's
+		// "Create New Feed" mode has the editor).
 		description:
-			'Inspect the template first, then use its filterConfig/functionConfig keys in "Feed → Create From Library"',
+			'The feed template to inspect. "Get" returns its filter/function config — use those keys as the starting point for filter code in the Atria Trigger\'s "Create New Feed" mode',
 	},
+	simplifyParameter({
+		show: { resource: ['library'], operation: ['get', 'list'] },
+	}),
 ];

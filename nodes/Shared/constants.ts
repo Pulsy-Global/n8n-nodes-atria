@@ -2,9 +2,6 @@
  * Atria Cloud API model constants shared by both nodes and the shared services.
  */
 
-/** Page size used by `methods.listSearch` pagination. */
-export const PAGE_SIZE = 20;
-
 /** `top` used by `loadOptions` loaders, which fetch in a single request. */
 export const LOAD_OPTIONS_TOP = 200;
 

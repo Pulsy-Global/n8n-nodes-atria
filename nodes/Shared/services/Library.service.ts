@@ -1,7 +1,6 @@
 import { AtriaApiClient, encodePath, type AtriaContext } from '../lib/api-client';
-import { listAll, unwrapPaged } from '../lib/pagination';
-import type { AtriaPage, LibraryDto } from '../lib/dtos';
-import { PAGE_SIZE } from '../constants';
+import { listAll } from '../lib/pagination';
+import type { LibraryDto } from '../lib/dtos';
 
 /** All `/libraries` endpoints — deployable feed templates. */
 export class LibraryService {
@@ -18,11 +17,5 @@ export class LibraryService {
 
 	async getById(libraryId: string): Promise<LibraryDto> {
 		return this.client.request<LibraryDto>({ method: 'GET', endpoint: `/libraries/${encodePath(libraryId)}` });
-	}
-
-	/** One page of templates for `methods.listSearch`, with the total count. */
-	async searchPage(skip = 0, top = PAGE_SIZE): Promise<AtriaPage<LibraryDto>> {
-		const response = await this.client.request<unknown>({ method: 'GET', endpoint: '/libraries', qs: { skip, top } });
-		return unwrapPaged<LibraryDto>(response);
 	}
 }

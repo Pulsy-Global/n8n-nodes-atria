@@ -1,9 +1,9 @@
 import type { IDataObject } from 'n8n-workflow';
 import { AtriaApiClient, encodePath, odataLiteral, type AtriaContext } from '../lib/api-client';
-import { listAll, unwrapPaged } from '../lib/pagination';
+import { listAll } from '../lib/pagination';
 import { feedToUpdateBody } from '../lib/feed.dto';
 import type { AtriaPage, CreateFeedDto, FeedDto } from '../lib/dtos';
-import { ACTIVE_FEED_STATUSES, FEED_LOOKUP_TOP, PAGE_SIZE } from '../constants';
+import { ACTIVE_FEED_STATUSES, FEED_LOOKUP_TOP } from '../constants';
 
 /**
  * All `/feeds` endpoints — used by the Atria node's Feed resource and by the
@@ -19,14 +19,6 @@ export class FeedService {
 	/** Paged list honouring returnAll/limit via skip/top OData params. */
 	async list(qs: IDataObject, limit: number, returnAll: boolean): Promise<FeedDto[]> {
 		return listAll<FeedDto>(this.client, '/feeds', limit, returnAll, qs);
-	}
-
-	/** One page of feeds for `methods.listSearch`, with the total count. */
-	async searchPage(skip = 0, top = PAGE_SIZE, filter?: string): Promise<AtriaPage<FeedDto>> {
-		const qs: IDataObject = { skip, top };
-		if (filter) qs.search = filter;
-		const response = await this.client.request<unknown>({ method: 'GET', endpoint: '/feeds', qs });
-		return unwrapPaged<FeedDto>(response);
 	}
 
 	async getById(feedId: string): Promise<FeedDto> {

@@ -1,5 +1,5 @@
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
-import { searchModes } from '../../Shared/lib/property-modes';
+import { locatorParameter, simplifyParameter } from '../../Shared/lib/property-modes';
 
 /** Output operations offered in the UI — also drives the `output:*` registry keys. */
 export const OUTPUT_OPERATIONS = [
@@ -22,16 +22,15 @@ export const outputProperties: INodeProperties[] = [
 		options: [...OUTPUT_OPERATIONS],
 		default: 'list',
 	},
-	{
+	locatorParameter({
 		displayName: 'Output',
 		name: 'outputId',
-		type: 'string',
-		required: true,
 		displayOptions: { show: { resource: ['output'], operation: ['get', 'delete', 'update'] } },
-		modes: searchModes('outputSearchList', 'Select an output'),
-		default: '',
 		description: 'The output to act on',
-	},
+	}),
+	simplifyParameter({
+		show: { resource: ['output'], operation: ['get', 'list', 'create', 'update'] },
+	}),
 	{
 		displayName: 'Name',
 		name: 'outputName',

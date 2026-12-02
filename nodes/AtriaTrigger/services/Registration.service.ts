@@ -1,6 +1,8 @@
 import type { IDataObject, IHookFunctions, JsonObject } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import { buildTriggerCreateFeedBody, feedToUpdateBody } from '../../Shared/lib/feed.dto';
+import { locatorValue } from '../../Shared/lib/parameters';
+import type { FeedDto } from '../../Shared/lib/dtos';
 import { FeedService } from '../../Shared/services/Feed.service';
 import { OutputService } from '../../Shared/services/Output.service';
 import {
@@ -8,6 +10,14 @@ import {
 	type CreatedFeedConfig,
 	type TriggerRegistrationState,
 } from './Webhook.service';
+
+/** n8n's httpRequest errors carry the status on `httpStatusCode` / `statusCode`. */
+function isNotFound(error: unknown): boolean {
+	const e = error as { httpStatusCode?: number; statusCode?: number };
+	const status = e.httpStatusCode ?? e.statusCode;
+	if (typeof status === 'number') return status === 404;
+	return /\b404\b|not found/i.test((error as Error)?.message ?? '');
+}
 
 /** Fields that decide whether a self-created feed must be written again. */
 const CREATED_FEED_FIELDS: Array<keyof CreatedFeedConfig> = [
@@ -47,6 +57,11 @@ export class TriggerRegistrationService {
 
 	private get nodeName(): string {
 		return this.hook.getNode().name;
+	}
+
+	/** Identifies this node's deferred-registration loop across hook instances. */
+	private get registrationKey(): string {
+		return this.webhook.registrationKey(this.nodeName);
 	}
 
 	private get workflowName(): string {
@@ -110,7 +125,10 @@ export class TriggerRegistrationService {
 			}
 			return true;
 		} catch {
-			this.webhook.setRegistrationState(staticData, this.nodeName, undefined);
+			// A transient failure (5xx, network blip) or a deleted output must not wipe
+			// the retained createdFeedId — that is what keeps the next create() from
+			// duplicating the self-created feed. Same teardown semantics.
+			this.clearRegistrationState(staticData, state.createdFeedId);
 			return false;
 		}
 	}
@@ -145,7 +163,7 @@ export class TriggerRegistrationService {
 			this.hook.logger.info?.(
 				`Atria Trigger: webhook route ${deliveryUrl} is not served yet — retrying registration in the background.`,
 			);
-			this.webhook.scheduleRegistration((url) =>
+			this.webhook.scheduleRegistration(this.registrationKey, (url) =>
 				this.registerAtria({ manualRun: false, deliveryUrl: url }),
 			);
 			return true;
@@ -156,6 +174,11 @@ export class TriggerRegistrationService {
 
 	/** Teardown behind `webhookMethods.delete`. */
 	async deactivate(): Promise<boolean> {
+		// Stop a deferred registration before it can create an output / start a feed
+		// after this teardown — the first thing, so even a failing cleanup below
+		// cannot leave an unowned running feed behind.
+		this.webhook.cancelRegistration(this.registrationKey);
+
 		const staticData = this.hook.getWorkflowStaticData('global');
 		const state = this.webhook.getRegistrationState(staticData, this.nodeName) ?? {};
 
@@ -166,7 +189,8 @@ export class TriggerRegistrationService {
 
 		let outputId = state.outputId;
 		if (!outputId) {
-			outputId = (await this.outputs.findByName(this.resolveOutputName()))?.id;
+			outputId = (await this.outputs.findByName(this.resolveOutputName()).catch(() => undefined))
+				?.id;
 		}
 		if (!outputId) {
 			await this.pauseCreatedFeed(createdFeedId);
@@ -174,7 +198,17 @@ export class TriggerRegistrationService {
 			return true;
 		}
 
-		const feed = await this.feeds.findAttachedToOutput(outputId);
+		// Teardown is best-effort: a lookup failure must not abort `delete`, or n8n
+		// leaves the workflow stuck in "deactivate failed" with the output alive.
+		let feed: FeedDto | undefined;
+		try {
+			feed = await this.feeds.findAttachedToOutput(outputId);
+		} catch (error) {
+			this.hook.logger.warn?.(
+				'Atria Trigger: could not look up the feed attached to the output — detaching skipped',
+				{ error: (error as Error).message },
+			);
+		}
 		if (feed) {
 			const remaining = (feed.outputIds ?? []).filter((id) => id !== outputId);
 			try {
@@ -188,8 +222,14 @@ export class TriggerRegistrationService {
 
 		try {
 			await this.outputs.delete(outputId);
-		} catch {
-			/* already gone */
+		} catch (error) {
+			// 404 = already gone (deleted in Atria meanwhile); anything else is a real
+			// problem the user should hear about — but teardown still continues.
+			if (!isNotFound(error)) {
+				this.hook.logger.warn?.('Atria Trigger: failed to delete the webhook output', {
+					error: (error as Error).message,
+				});
+			}
 		}
 
 		// Only a feed this node created is paused — an existing feed the user attached
@@ -251,7 +291,12 @@ export class TriggerRegistrationService {
 		const outputDescription = `Created by n8n Atria Trigger (workflow: ${this.workflowName})`;
 
 		// 1. the webhook output — reuse it by id or by name so retries never duplicate
-		const outputId = await this.ensureWebhookOutput(state, deliveryUrl, outputName, outputDescription);
+		const { outputId, created: outputCreated } = await this.ensureWebhookOutput(
+			state,
+			deliveryUrl,
+			outputName,
+			outputDescription,
+		);
 
 		if (this.feedSourceMode() === 'create') {
 			return await this.registerCreatedFeed({
@@ -259,15 +304,16 @@ export class TriggerRegistrationService {
 				manualRun,
 				deliveryUrl,
 				outputId,
+				outputCreated,
 				outputDescription,
 			});
 		}
 
-		const feedId = this.hook.getNodeParameter('feedId') as string;
+		const feedId = locatorValue(this.hook.getNodeParameter('feedId'));
 		if (!feedId) {
 			throw new NodeOperationError(
 				this.hook.getNode(),
-				'No feed selected. Pick an existing feed (or paste its UUID) in the node parameters.',
+				'No feed selected. Enter the id (UUID) of an existing Atria feed in the "Feed" field.',
 			);
 		}
 
@@ -300,14 +346,15 @@ export class TriggerRegistrationService {
 
 	/**
 	 * The output must exist before a feed can reference it — Atria probes the URL
-	 * while saving an output, and a feed is saved with its output ids.
+	 * while saving an output, and a feed is saved with its output ids. `created`
+	 * tells the caller whether the output may be rolled back if the feed step fails.
 	 */
 	private async ensureWebhookOutput(
 		state: TriggerRegistrationState | undefined,
 		deliveryUrl: string,
 		outputName: string,
 		outputDescription: string,
-	): Promise<string> {
+	): Promise<{ outputId: string; created: boolean }> {
 		let output = state?.outputId
 			? await this.outputs.getById(state.outputId).catch(() => undefined)
 			: undefined;
@@ -322,8 +369,9 @@ export class TriggerRegistrationService {
 				description: outputDescription,
 				url: deliveryUrl,
 			});
+			return { outputId, created: true };
 		}
-		return outputId;
+		return { outputId, created: false };
 	}
 
 	/**
@@ -335,10 +383,11 @@ export class TriggerRegistrationService {
 		manualRun: boolean;
 		deliveryUrl: string;
 		outputId: string;
+		outputCreated: boolean;
 		outputDescription: string;
 	}): Promise<boolean> {
 		const staticData = this.hook.getWorkflowStaticData('global');
-		const { state, manualRun, deliveryUrl, outputId, outputDescription } = ctx;
+		const { state, manualRun, deliveryUrl, outputId, outputCreated, outputDescription } = ctx;
 
 		const config = this.resolveCreateConfig();
 		if (!config.name) {
@@ -385,13 +434,25 @@ export class TriggerRegistrationService {
 				);
 				feedId = created.id;
 			} catch (error) {
-				// Do not leave an output behind that no feed delivers to
-				await this.outputs.delete(outputId).catch(() => undefined);
+				// Do not leave an output behind that no feed delivers to — but only if
+				// this call created it; an output found by id/name belongs to a prior
+				// registration and stays for the next activation to reuse.
+				if (outputCreated) await this.outputs.delete(outputId).catch(() => undefined);
 				throw new NodeApiError(this.hook.getNode(), error as JsonObject);
 			}
 		}
 
-		await this.feeds.ensureStarted(feedId);
+		try {
+			await this.feeds.ensureStarted(feedId);
+		} catch (error) {
+			// A feed that never started is as stranded as an output no feed uses:
+			// undo this call's output so activation fails clean and can be retried.
+			if (outputCreated) await this.outputs.delete(outputId).catch(() => undefined);
+			throw new NodeApiError(this.hook.getNode(), error as JsonObject, {
+				message:
+					'The feed was saved but could not be started. Activate the workflow again to retry.',
+			});
+		}
 
 		this.webhook.setRegistrationState(staticData, this.nodeName, {
 			feedId,

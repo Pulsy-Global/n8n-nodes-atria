@@ -1,5 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
-import { searchModes } from '../../Shared/lib/property-modes';
+import { locatorParameter } from '../../Shared/lib/property-modes';
 
 /**
  * Feed selection for the trigger: attach to an existing feed, or create a new
@@ -31,15 +31,10 @@ export const feedSourceProperties: INodeProperties[] = [
 		],
 		default: 'existing',
 	},
-	{
+	locatorParameter({
 		displayName: 'Feed',
 		name: 'feedId',
-		type: 'string',
-		required: true,
 		displayOptions: { show: { feedSource: ['existing'] } },
-		modes: searchModes('feedSearchList', 'Select a feed'),
-		default: '',
-		description:
-			'The UUID of the existing Atria feed whose results should trigger this workflow',
-	},
+		description: 'The existing Atria feed whose results should trigger this workflow',
+	}),
 ];

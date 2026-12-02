@@ -23,7 +23,7 @@ export class AtriaApi implements ICredentialType {
 		},
 	};
 
-	documentationUrl = 'https://github.com/Pulsy-Global/n8n-nodes-atria';
+	documentationUrl = 'https://www.npmjs.com/package/n8n-nodes-atria';
 
 	properties: INodeProperties[] = [
 		{

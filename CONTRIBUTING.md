@@ -34,9 +34,9 @@ docker exec n8n-atria-dev grep -o 'n8n-nodes-atria[a-zA-Z.]*' /tmp/nodes.json | 
 - `nodes/Shared/lib/` is split by concern, not a grab-bag: `api-client.ts` (the `AtriaApiClient`
   transport — the only place that calls `httpRequest` against Atria), `pagination.ts`
   (`unwrapPaged`, `listAll`), `feed.dto.ts` (DTO mapping, incl. the `buildCreateFeedBody` builder
-  shared by the node's Feed › Create operation and the trigger), `list-search.ts`
-  (`makeListSearchHandler` — the skip/paginationToken loop every `methods.listSearch` needs),
-  `parameters.ts` (node-parameter parsing), `property-modes.ts` (UI mode config). Shared model
+  shared by the node's Feed › Create operation and the trigger), `simplify.ts` (the "Simplify"
+  response projections), `parameters.ts` (node-parameter parsing), `property-modes.ts` (the
+  resource-locator + Simplify parameter builders). Shared model
   constants live in `nodes/Shared/constants.ts`.
   Atria Cloud API calls for a model belong in the matching `nodes/Shared/services/{Model}.service.ts`,
   which construct an `AtriaApiClient` from the n8n context — never call transport functions directly.
@@ -58,14 +58,14 @@ docker exec n8n-atria-dev grep -o 'n8n-nodes-atria[a-zA-Z.]*' /tmp/nodes.json | 
   write bodies (`CreateFeedDto`, `UpsertOutputDto`), plus the `AtriaPage<T>` envelope. Declare them
   as **type aliases, not interfaces**: aliases get an implicit index signature, so a DTO drops
   straight into `{ json: feed }` without casting to `IDataObject`. Service methods return DTOs
-  (never `Promise<any>`), operation `execute()` returns `Promise<INodeExecutionData[]>`, and the
-  listSearch/loadOptions mappers infer their item type from `makeListSearchHandler<T>`. The only
+  (never `Promise<any>`), operation `execute()` returns `Promise<INodeExecutionData[]>`. The only
   sanctioned untyped boundaries: `unwrapPaged` (parses the wire envelope once),
   `getCredentials(...) as AtriaCredentials`, `NodeOperation.get()` / `FeedParamGetter` (n8n hands
   UI parameters over as `any`), and `parseJsonParameter` — everything downstream of those is
   checked. Do not add `as unknown as X` double casts; if one seems needed, the DTO is wrong.
 - Logic that both nodes need exists exactly once: the CreateFeedDto builder (`feed.dto.ts`), the
-  listSearch paging factory (`list-search.ts`) and the network loader (`NetworkService`, which
+  resource-locator/Simplify parameter builders (`property-modes.ts`) and the network loader
+  (`NetworkService`, which
   falls back to `NETWORK_FALLBACKS` when `GET /config/networks` is unavailable) are shared — do not
   fork them per node.
 - Payload shapes must match Atria DTOs exactly: camelCase properties, enums serialized as string

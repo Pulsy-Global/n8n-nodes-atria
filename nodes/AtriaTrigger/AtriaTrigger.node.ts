@@ -10,9 +10,7 @@ import type {
 	IWebhookResponseData,
 } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { makeListSearchHandler } from '../Shared/lib/list-search';
 import { PROBE_HEADER } from './constants/AtriaTrigger.constants';
-import { FeedService } from '../Shared/services/Feed.service';
 import { NetworkService } from '../Shared/services/Network.service';
 import { TriggerRegistrationService } from './services/Registration.service';
 import { feedSourceProperties } from './resources/feed-source';
@@ -35,8 +33,11 @@ export class AtriaTrigger implements INodeType {
 		version: 1,
 		description:
 			'Starts the workflow when an Atria feed delivers new blockchain results — attaching to an existing feed or creating one from filter code',
+		documentationUrl: 'https://www.npmjs.com/package/n8n-nodes-atria',
+		// `feedId` is a resourceLocator: $parameter carries { mode, value },
+		// so the subtitle must read through it (with a string fallback).
 		subtitle:
-			'={{ $parameter["feedSource"] === "create" ? "Create new feed: " + $parameter["createName"] : $parameter["feedId"] }}',
+			'={{ $parameter["feedSource"] === "create" ? "Create new feed: " + $parameter["createName"] : ($parameter["feedId"] && $parameter["feedId"].value) || $parameter["feedId"] }}',
 		defaults: { name: 'Atria Trigger' },
 		inputs: [],
 		outputs: [NodeConnectionTypes.Main],
@@ -55,12 +56,6 @@ export class AtriaTrigger implements INodeType {
 	};
 
 	methods = {
-		listSearch: {
-			feedSearchList: makeListSearchHandler(
-				(ctx, skip, top, filter) => new FeedService(ctx).searchPage(skip, top, filter),
-				(f) => ({ name: `${f.name} (${f.status ?? 'unknown'})`, value: f.id }),
-			),
-		},
 		loadOptions: {
 			async networkLoader(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				return new NetworkService(this).getEnvironmentOptions();

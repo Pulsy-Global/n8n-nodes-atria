@@ -1,6 +1,7 @@
 import type { INodeExecutionData } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { headersToMap } from '../../../Shared/lib/parameters';
+import { simplifyOutput } from '../../../Shared/lib/simplify';
 import { DEFAULT_TIMEOUT_SECONDS } from '../../../Shared/constants';
 import type { OutputConfigDto } from '../../../Shared/lib/dtos';
 import { NodeOperation } from '../ioperation';
@@ -23,13 +24,13 @@ export class OutputCreateOperation extends NodeOperation {
 		const headers = headersToMap(this.get('headers'));
 		if (headers) config.headers = headers;
 
-		const json = await outputs.create({
+		const output = await outputs.create({
 			name: this.get('outputName'),
 			description: this.get('outputDescription') || undefined,
 			type: 'Webhook',
 			config,
 			tagIds: (this.get('outputTagIds') as string[]) ?? [],
 		});
-		return [{ json }];
+		return [{ json: this.wantsSimplify() ? simplifyOutput(output) : output }];
 	}
 }
