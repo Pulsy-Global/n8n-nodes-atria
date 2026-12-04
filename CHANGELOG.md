@@ -5,6 +5,119 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-04
+
+### Fixed
+
+- **Atria Trigger: "Create New Feed" could no longer leave two feeds with the same name.**
+  The feed id in workflow static data was the only memory of the feed a node created, and
+  n8n persists that map on activation and after production executions — so a registration
+  that ran in the background after activation, a workflow whose feed delivered nothing, or
+  an import into a second instance lost it, and every later activation POSTed another feed
+  under the same name. Reported as four identical feeds after a few publishes on n8n Cloud.
+  `resolveFeed()` now asks Atria for the name on **every** create-mode activation and adopts
+  what it finds; static data is a fast path rather than the guarantee. Feeds created by
+  0.2.1–0.2.3 are adopted through the legacy `Created by n8n Atria Trigger (workflow: …)`
+  description, so an account already holding strays converges on one feed.
+- **Atria Trigger: teardown detached only the first feed on the output.** `deactivate()`
+  used `findAttachedToOutput()`, which returns one match, so a leftover same-name feed kept a
+  webhook output that was about to be deleted. `listAttachedToOutput()` detaches all of them.
+- **Atria Trigger: a feed this node created could survive being left behind.** Two paths dropped
+  `createdFeedId` while the feed kept running and stayed attached to this node's output — switching
+  *Feed Source* to "An Existing Feed", and adopting a foreign name through the conflict option.
+  Since the abandoned feed keeps the old name, no later by-name lookup reaches it, so nothing would
+  ever stop it and it delivered beside the feed now in use (double events). Both paths now retire
+  it: paused, never deleted, and reported in the log. Selecting the node's *own* feed under
+  "Existing Feed" keeps the id, so teardown still pauses it.
+- **Atria Trigger: an activation n8n thought was missing never got torn down.** `checkExists()`
+  answered "not registered" whenever the feed was not this node's own — every adopt through
+  *Feed Name Conflict*, and the existing-feed case with no state. n8n calls the delete hook only
+  when that answer is "registered", so switching such a workflow off left its webhook output in
+  Atria permanently, POSTing at a URL that no longer served the workflow. The answer now describes
+  the **registration** (an existing output at the right URL) rather than the ownership, and reports
+  "not registered" only when the node's parameters actually changed and `create()` has to re-resolve
+  or rewrite something. Parameters are stored for adopted feeds as well, which also stops an adopted
+  name being deleted and re-registered on every republish.
+- **Atria Trigger: a failed activation could leave an output behind.** Validation happened after the
+  first write: a missing feed selection, an unknown feed id or a rejected update in *An Existing
+  Feed* mode threw without removing the output that had just been created, and n8n does not run the
+  teardown hook after a failed activation. All create-mode parameters (name, network, start block,
+  filter shape) are now checked **before** any request is sent, and every failure in the
+  existing-feed path rolls back the output this activation created.
+- **Atria Trigger: teardown after total amnesia left a self-created feed running.** With no
+  registration state at all, `deactivate()` had no id to pause and deleted only the output, so the
+  feed kept POSTing at a URL that no longer existed. It now recognises its own feeds among those
+  attached to the output through the ownership token, pauses the ones nothing else consumes, and
+  writes the recovered id back into static data.
+
+### Added
+
+- **Ownership token in the feed description** (`Shared/lib/feed-ownership.ts`):
+  `[n8n-atria wf=<workflow id>|node=<node id>]`, built from ids so renaming the workflow or
+  the node no longer orphans the feed. This is what a node with amnesia recognises its feed by.
+- **`Options → Feed Name Conflict`** for the case where a name is held by a feed this node did
+  not create: **Fail Activation** (default) stops with an error naming the feed id, network and
+  status; **Use Existing Feed** attaches this output and leaves the other feed's filter code,
+  network and cursor untouched. Neither creates a second feed. The policy also decides the narrow
+  case where the foreign feed appears *between* the lookup and the create — the re-read inside the
+  name lock hands it to the same code instead of refusing outright, so the answer does not depend
+  on when the other writer got there.
+- **Same-name writes are serialised in-process** (`Shared/lib/lock.ts`): a deferred
+  registration retry running beside a second activation, or two nodes with one name, used to
+  pass the same "no such feed" read and both POST. The lock re-reads inside itself.
+- **The filter code is checked against the Data Type** (`Shared/lib/filter-shape.ts`). A feed whose
+  filter reads a payload the selected type never delivers is not visibly broken: it runs, `main()`
+  returns `null` for every block and the workflow never fires. The shapes are read off the ingestor
+  contracts (`BlockWithTransactions` → `stream.block`, `BlockWithLogs` → `stream.logs`,
+  `BlockWithTraces` → `stream.traces`, `stream.metadata` for all three), and create-mode activation
+  now fails with the Data Type the code was actually written for, instead of writing that feed.
+  Deliberately quiet about anything it cannot be certain of: a filter reading nothing
+  type-specific (`return stream;`), one also reading its own shape (`stream.logs ?? stream.block…`),
+  a computed key (`stream[key]`) or a comment naming another shape. Adoption through
+  *Feed Name Conflict* is not checked — an adopted feed runs its owner's filter, not this one.
+- **Unit tests for the lifecycle** (`test/trigger-feed-identity.test.mjs`, `npm run test:unit`):
+  a fake `/feeds` + `/outputs` API with the OData queries and the `$search` fallback, driven by
+  the real `TriggerRegistrationService`. Thirty-one cases: the reported four-publish sequence,
+  concurrent activations, foreign names (including one that appears only in the re-read inside the
+  name lock, under both conflict policies), legacy strays, the filter-shape report, and both cases
+  from the n8n node review (a transient `checkExists()` failure and the deferred registration, each
+  asserted to keep the retained id and end with one feed), plus the retire/teardown paths above.
+- **`npm run atria:inspect`** (`scripts/inspect-atria.mjs`): a read-only account report — feeds,
+  outputs, duplicated names with the feed 0.2.4 would adopt, per-feed filter/Data Type verdicts,
+  idle outputs nothing delivers to, and whether the deployment answers `$filter`. The request helper
+  only issues GETs. Written because a duplicate-feed report cannot be reproduced from the workflow
+  JSON: the answer lives in the account. `--snapshot <file>` plus a later `--baseline <file>`
+  prints everything a run changed — feeds/outputs created or deleted, status transitions, output
+  attach/detach, configuration drift — and exits 1 when a feed reappeared under a name the snapshot
+  already had, which is how the fix is checked on a Cloud instance without access to its logs.
+- **A live HTTP harness for the shipped node** (`test/node-live-lifecycle.test.mjs`, sixteen cases):
+  two real servers — one speaking the Atria REST surface (`MaxLength(255)` names, `MaxLength(500)`
+  descriptions, `$filter` evaluation with the OData quote escape, the save-time probe of the webhook
+  URL), one playing an n8n instance (production route served only while the workflow is active, the
+  node's own `webhook()` handler running deliveries, static data persisted the way n8n persists it) —
+  driven through `webhookMethods` with parameters resolved by n8n's `NodeHelpers`, so the descriptor
+  defaults and hidden parameters behave as they do in a real instance. Beyond the fake-API suite this
+  covers what a unit test cannot: the default `BlockWithLogs` the cloud workflow inherited, names
+  that need escaping over the wire, the 500-character description, Atria's probe versus a delivery,
+  "Listen for Test Event", and the four duplicate feeds of an older release converging on one.
+  Each guarantee was checked by re-breaking it: seven regressions injected into `dist/` (drop the
+  by-name read, stop escaping the OData literal, disable the Data Type check, skip the truncation,
+  detach only the first feed on teardown, retire nothing, validate after the write) each failed the
+  scenario that depends on it.
+
+### Notes
+
+- Packaging: `CHANGELOG.md` now ships inside the tarball, `bugs` points at the GitHub tracker, and
+  `package-lock.json` carries the package version instead of a stale one. The published payload is
+  otherwise unchanged: `dist/`, `examples/`, `README.md`, `LICENSE.md`.
+- Duplicates are never deleted, only adopted (oldest) and paused when nothing else consumes
+  them; a stray serving another output is reported in the activation log instead, so a second
+  environment on the same Atria account is not silently stopped.
+- Two *different n8n instances* can still each create a feed if they activate in the same
+  instant: the lock is per process and Atria enforces no name constraint. The next activation
+  converges them. A unique index on `(userId, name)` in Atria Cloud would make it impossible
+  rather than self-correcting.
+
 ## [0.2.3] - 2026-12-02
 
 ### Changed

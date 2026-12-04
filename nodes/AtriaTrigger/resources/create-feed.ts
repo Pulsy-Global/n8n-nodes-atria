@@ -37,7 +37,8 @@ export const createFeedProperties: INodeProperties[] = [
 		displayOptions: { show: { feedSource: ['create'] } },
 		options: DATA_TYPES.map((v) => ({ name: v, value: v })),
 		default: 'BlockWithLogs',
-		description: 'What the feed runtime hands to the filter code',
+		description:
+			'What the feed runtime hands to the filter code: <code>BlockWithTransactions</code> gives <code>stream.block</code> (transactions, withdrawals), <code>BlockWithLogs</code> gives <code>stream.logs</code>, <code>BlockWithTraces</code> gives <code>stream.traces</code> — all with <code>stream.metadata</code>. Activation fails if the filter reads a part this type never delivers.',
 	},
 	{
 		displayName: 'Filter Code',

@@ -33,6 +33,28 @@ export const triggerOptionsProperties: INodeProperties[] = [
 				description:
 					'Whether X-Atria-* request headers are exposed on the output item as a "headers" field',
 			},
+			{
+				displayName: 'Feed Name Conflict',
+				name: 'feedNameConflict',
+				type: 'options',
+				options: [
+					{
+						name: 'Fail Activation',
+						value: 'fail',
+						description:
+							'Stop with an error naming the feed — the safe default, and what makes an unintended name collision visible',
+					},
+					{
+						name: 'Use Existing Feed',
+						value: 'adopt',
+						description:
+							'Deliver through the existing feed as it is configured: this output is attached to it, its filter code, network and cursor are left alone. For sharing one feed between instances or workflows on purpose.',
+					},
+				],
+				default: 'fail',
+				description:
+					'What to do when a feed with this "Feed Name" already exists and was not created by this node. Either way a second feed of that name is never created. Only used in "Create New Feed" mode.',
+			},
 		],
 	},
 ];

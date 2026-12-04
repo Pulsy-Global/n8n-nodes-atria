@@ -34,8 +34,11 @@ export interface TriggerRegistrationState {
 	feedId?: string;
 	/**
 	 * Feed this node created itself in "Create New Feed" mode. Paused (never deleted)
-	 * on teardown, and the only key `deactivate()` intentionally keeps in static data,
-	 * so the next activation can reuse the feed instead of creating a duplicate.
+	 * on teardown and kept in static data across activations as a fast path — it is
+	 * not what prevents a duplicate: n8n only persists static data on activation and
+	 * after production executions, so a deferred registration or a delivery-less
+	 * workflow can lose it. `TriggerRegistrationService.resolveFeed` re-finds the feed
+	 * by name and ownership token instead, which is what makes one feed per name hold.
 	 */
 	createdFeedId?: string;
 	/** Parameters the self-created feed was last created/updated with. */

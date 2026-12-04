@@ -23,6 +23,13 @@ import { triggerOptionsProperties } from './resources/options';
  * starts that feed; on deactivation the output is detached and deleted and a
  * self-created feed is only paused. All lifecycle logic lives in
  * `TriggerRegistrationService`.
+ *
+ * A node never creates a second feed with the name it already drives: before any
+ * `POST /feeds` the activation asks Atria for that name and adopts the match, so
+ * republishing, an instance restart or lost workflow static data cannot leave
+ * same-name feeds behind (see the 0.2.4 entry in the CHANGELOG). It also refuses
+ * to write a filter code that cannot match the selected Data Type, since such a
+ * feed runs silently and delivers nothing.
  */
 export class AtriaTrigger implements INodeType {
 	description: INodeTypeDescription = {

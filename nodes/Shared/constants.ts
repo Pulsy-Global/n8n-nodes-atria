@@ -15,6 +15,21 @@ export const ACTIVE_FEED_STATUSES = ['Running', 'Pending'];
 export const CREATED_FEED_VERSION = '1.0';
 
 /**
+ * Prefix of the `description` an Atria Trigger writes into the feed it creates.
+ * Doubles as the ownership marker: a node that lost its workflow static data
+ * finds "its" feed again through this text, which is what keeps it from POSTing
+ * a second feed under the same name. See `Shared/lib/feed-ownership.ts`.
+ */
+export const CREATED_FEED_MARKER = 'Created by n8n Atria Trigger';
+
+/**
+ * Prefix of the machine-readable ownership token inside that description (see
+ * `Shared/lib/feed-ownership.ts`). Kept short and id-only so it survives a node
+ * or workflow rename and stays readable when a user edits the prose around it.
+ */
+export const CREATED_FEED_TOKEN = 'n8n-atria';
+
+/**
  * Error handling of trigger-created feeds: keep processing later blocks when the
  * filter code throws, instead of stopping the whole feed on the first bad block.
  */
@@ -28,6 +43,13 @@ export const OUTPUT_SEARCH_TOP = 50;
 
 /** `top` when scanning feeds for one attached to a given output. */
 export const FEED_LOOKUP_TOP = 100;
+
+/**
+ * `top` for the by-name feed lookup that guards `create` mode against duplicate
+ * names. The `$filter` request needs no cap; this bounds only the degraded
+ * `$search` fallback on deployments without `$filter` support.
+ */
+export const FEED_NAME_SEARCH_TOP = 100;
 
 /**
  * Fallback network ids used when `GET /config/networks` is unavailable

@@ -30,6 +30,11 @@ export type FeedDto = {
 	outputIds?: string[];
 	tagIds?: string[];
 	blockDelay?: number;
+	/**
+	 * Set by the API on every feed. The trigger uses it to pick deterministically
+	 * which same-name duplicate survives: the oldest, i.e. the one with history.
+	 */
+	createdAt?: string;
 };
 
 /** Write body of `POST /feeds` and `PUT /feeds/{id}` (UpdateFeedDto is the same shape). */

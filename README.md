@@ -47,6 +47,31 @@ starts the feed. Re-activating after editing the parameters updates the same fee
 its cursor); on deactivation the feed is paused but never deleted. Created feeds use
 `ContinueOnError` handling, so a block the filter code throws on does not stop the feed.
 
+**A feed name is exclusive to the node that took it.** Before creating anything, an
+activation asks Atria for a feed with that name and adopts what it finds, so republishing,
+restarting the instance or losing workflow static data can never leave two same-name feeds
+behind. Ownership travels in the feed's `description` as a token —
+`Created by n8n Atria Trigger (workflow: …, node: …) [n8n-atria wf=<workflow id>|node=<node id>]`
+— built from ids, so renaming the workflow or the node does not orphan the feed. If the name
+is held by a feed this node did not create, activation stops with an error naming it; set
+*Options → Feed Name Conflict* to **Use Existing Feed** to share that feed on purpose (the
+node attaches its output and leaves its filter code, network and cursor alone). The same
+decision covers a feed that takes the name *while* the activation is running — the second
+look-up under the name lock goes through the option too, so the outcome does not depend on
+timing. Duplicates
+left behind by older releases are not deleted: the oldest is adopted and the rest are paused
+when nothing else consumes them, otherwise they are reported in the activation log.
+
+**Data Type decides what `main(stream)` receives**, and an activation checks the filter code
+against it: `BlockWithTransactions` → `stream.block` (transactions, withdrawals, block header),
+`BlockWithLogs` → `stream.logs`, `BlockWithTraces` → `stream.traces`, and `stream.metadata`
+(`networkId`, `blockNumber`, `isReorg`) for all three. A filter that reads only a part the selected
+type never delivers — the usual `stream.block.transactions` under the default `BlockWithLogs` —
+would produce a feed that runs happily and returns `null` forever, so the node refuses to create or
+rewrite it and says which Data Type the code was written for. Filters that touch nothing
+type-specific (`return stream;`) or both shapes (`stream.logs ?? stream.block.logs`) activate as
+they are.
+
 Each trigger item contains the delivery payload:
 
 ```json
@@ -62,6 +87,41 @@ Each trigger item contains the delivery payload:
 
 Enable *Options → Include Delivery Headers* to also expose the `X-Atria-Feed-Id` /
 `X-Atria-Test-Execution` headers on the item.
+
+## Upgrading to 0.2.4
+
+Nothing in the parameters changed shape, so existing workflows load as they did. Four visible
+behaviour changes, all in the trigger's activation:
+
+- **Same-name feeds converge on the next activation.** If the account holds duplicates under the
+  node's feed name — the usual result of republishing on 0.2.1–0.2.3, where the background
+  registration lost the feed id — the oldest is adopted and the others are **paused**, not deleted.
+  A duplicate that also serves another workflow's output is left running and only reported in the
+  activation log, so a second environment on the same account is not silently stopped. Expect the
+  executions to go from one-per-block-per-duplicate to one per block.
+- **A misconfigured Data Type now fails the activation** instead of creating a feed that returns
+  `null` for every block. If the workflow used to trigger nothing, this is why: the error names the
+  Data Type the filter was actually written for.
+- **A name held by somebody else's feed fails the activation** rather than creating a second feed
+  under it. Choose *Options → Feed Name Conflict → Use Existing Feed* to share it deliberately.
+- **An activation that fails leaves nothing behind.** All parameters are validated before the first
+  request, and the existing-feed path deletes the output it had just created when the feed step
+  fails. Outputs left over from earlier failed activations are not reclaimed automatically — one
+  manual delete in Atria per stale output, or `npm run atria:inspect` lists them.
+
+After updating the package, reactivate (unpublish/publish) each workflow that uses the trigger: the
+new code loads when n8n (re)builds its node registry, which a self-hosted instance does on restart
+(or via `POST /rest/dev/reload`) and a Cloud instance does when the update finishes — if the node
+still shows the old parameters there, restart the instance from the Cloud dashboard.
+
+To check an instance whose logs you cannot read, compare the account before and after:
+
+```sh
+# before republishing
+ATRIA_API_KEY=… npm run atria:inspect -- --snapshot /tmp/before.json
+# after — exit 1 means a duplicate name came back
+ATRIA_API_KEY=… npm run atria:inspect -- --baseline /tmp/before.json
+```
 
 ## Setup
 
@@ -150,6 +210,32 @@ Node versions, which is why Docker is the recommended path here.
 
 ## Testing the trigger end-to-end
 
+- `npm run atria:inspect` prints a **read-only** report of the Atria account
+  (`ATRIA_API_KEY=… npm run atria:inspect -- --name n8n`): feeds, outputs, which names are
+  duplicated, which feed a 0.2.4 node would adopt and pause, whether a feed's filter code can
+  return anything for its Data Type, and whether the deployment answers `$filter`. It refuses any
+  method other than GET, so it cannot change anything.
+- To verify a run on an instance whose logs you cannot read (a Cloud instance), snapshot the
+  account before and diff it after:
+
+  ```sh
+  ATRIA_API_KEY=… npm run atria:inspect -- --snapshot /tmp/before.json
+  # publish / republish / reactivate the workflow
+  ATRIA_API_KEY=… npm run atria:inspect -- --baseline /tmp/before.json
+  ```
+
+  The diff lists feeds and outputs created or deleted, status transitions, output attach/detach and
+  any configuration drift, and **exits 1** if a feed appeared under a name the snapshot already had
+  — the duplicate-feed regression as a command with an exit code.
+- `npm run test:unit` drives the registration lifecycle against a fake `/feeds` + `/outputs`
+  API — including the cases that used to duplicate a feed (republish with no static data,
+  concurrent activations, foreign names, legacy strays).
+- `npm run build && node --test test/node-live-lifecycle.test.mjs` runs the **compiled node**
+  against two real HTTP servers — an Atria REST stand-in (its `MaxLength` limits, `$filter`
+  evaluation, the save-time probe of the webhook URL) and an n8n stand-in (the production route is
+  served only while the workflow is active, deliveries run the node's `webhook()` handler, static
+  data follows n8n's persistence, so a background registration's writes are lost). Five publishes
+  with that failure mode still leave exactly one feed and one output.
 - Production mode: activating the workflow registers the output automatically (check the feed's
   outputs in the Atria dashboard afterwards).
 - Test mode ("Listen for test event"): the node deliberately registers **nothing** in Atria for
